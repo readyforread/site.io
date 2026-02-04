@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Если ваш Next.js проект находится в поддиректории, поменяйте на её путь, например "site" или "frontend"
+  # Если ва�� Next.js проект находится в поддиректории, поменяйте на её путь, например "site" или "frontend"
   SITE_DIR: "."
 
 jobs:
@@ -63,7 +63,6 @@ jobs:
           fi
           if [ -f "package-lock.json" ] || [ -f "package.json" ]; then
             echo "manager=npm" >> $GITHUB_OUTPUT
-            # prefer ci when lockfile present, otherwise install
             if [ -f "package-lock.json" ]; then
               echo "command=ci" >> $GITHUB_OUTPUT
             else
@@ -106,9 +105,30 @@ jobs:
           echo "Running export (if configured): ${{ steps.detect.outputs.runner }} next export"
           ${{ steps.detect.outputs.runner }} next export || echo "next export failed or not configured; continuing"
 
-      - name: Upload artifact (if out exists)
+      - name: Prepare artifact directory (normalize path)
+        if: ${{ always() }}
+        run: |
+          # Источник out (может содержать ./ если SITE_DIR == '.')
+          SRC="${{ github.workspace }}/${{ env.SITE_DIR }}/out"
+          DST="${{ github.workspace }}/next-out"
+          echo "SRC=$SRC"
+          echo "DST=$DST"
+          rm -rf "$DST"
+          if [ -d "$SRC" ]; then
+            echo "Copying out -> next-out"
+            cp -R "$SRC" "$DST"
+          else
+            echo "No out directory found at $SRC"
+            # создаём пустой файл, чтобы upload-artifact не падал
+            mkdir -p "$DST"
+            touch "$DST/.empty"
+          fi
+          echo "Prepared:"
+          ls -la "$DST" || true
+
+      - name: Upload artifact (normalized path)
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: next-out
-          path: ${{ github.workspace }}/${{ env.SITE_DIR }}/out
+          path: next-out
