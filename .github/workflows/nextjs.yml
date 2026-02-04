@@ -1,23 +1,22 @@
-# Sample workflow for building and deploying a Next.js site to GitHub Pages
 name: Deploy Next.js site to Pages
 
 on:
-  # Runs on pushes targeting the default branch
   push:
     branches: ["main"]
-  # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
   pages: write
   id-token: write
 
-# Allow only one concurrent deployment (do not cancel in-progress)
 concurrency:
   group: "pages"
   cancel-in-progress: false
+
+env:
+  # Поменяйте, если сайт в поддиректории, например "site" или "frontend"
+  SITE_DIR: "."
 
 jobs:
   build:
@@ -27,21 +26,34 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Print repo info
+        run: |
+          echo "GITHUB_WORKSPACE=$GITHUB_WORKSPACE"
+          echo "SITE_DIR=${{ env.SITE_DIR }}"
+          ls -la "${{ github.workspace }}"
+          if [ "${{ env.SITE_DIR }}" != "." ]; then
+            echo "ls in site dir:"
+            ls -la "${{ github.workspace }}/${{ env.SITE_DIR }}"
+          fi
+
       - name: Detect package manager
         id: detect-package-manager
         run: |
-          if [ -f "${{ github.workspace }}/yarn.lock" ]; then
+          cd "${{ github.workspace }}/${{ env.SITE_DIR }}"
+          if [ -f "yarn.lock" ]; then
             echo "manager=yarn" >> $GITHUB_OUTPUT
             echo "command=install" >> $GITHUB_OUTPUT
             echo "runner=yarn" >> $GITHUB_OUTPUT
             exit 0
-          elif [ -f "${{ github.workspace }}/package.json" ]; then
+          elif [ -f "package.json" ]; then
             echo "manager=npm" >> $GITHUB_OUTPUT
             echo "command=ci" >> $GITHUB_OUTPUT
             echo "runner=npx --no-install" >> $GITHUB_OUTPUT
             exit 0
           else
-            echo "Unable to determine package manager"
+            echo "No package.json or yarn.lock found in $PWD"
+            # Print directory contents for debugging
+            ls -la
             exit 1
           fi
 
@@ -54,40 +66,46 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
         with:
-          # Automatically inject basePath for Next.js and adjust config for static export
           static_site_generator: next
 
       - name: Restore cache
         uses: actions/cache@v4
         with:
           path: |
-            .next/cache
-            node_modules
-          key: ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json','**/yarn.lock') }}-${{ hashFiles('**/*.js','**/*.jsx','**/*.ts','**/*.tsx') }}
+            ${{ github.workspace }}/${{ env.SITE_DIR }}/.next/cache
+            ${{ github.workspace }}/${{ env.SITE_DIR }}/node_modules
+          key: ${{ runner.os }}-nextjs-${{ hashFiles( format('{0}/package-lock.json', env.SITE_DIR) , format('{0}/yarn.lock', env.SITE_DIR) ) }}-${{ hashFiles(format('{0}/**/*.js', env.SITE_DIR), format('{0}/**/*.ts', env.SITE_DIR), format('{0}/**/*.tsx', env.SITE_DIR)) }}
           restore-keys: |
-            ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json','**/yarn.lock') }}-
+            ${{ runner.os }}-nextjs-
 
       - name: Install dependencies
-        run: ${{ steps.detect-package-manager.outputs.manager }} ${{ steps.detect-package-manager.outputs.command }}
+        run: |
+          cd "${{ github.workspace }}/${{ env.SITE_DIR }}"
+          ${{ steps.detect-package-manager.outputs.manager }} ${{ steps.detect-package-manager.outputs.command }}
 
       - name: Run linters
         continue-on-error: true
-        run: ${{ steps.detect-package-manager.outputs.manager }} run lint || echo "No lint script defined"
+        run: |
+          cd "${{ github.workspace }}/${{ env.SITE_DIR }}"
+          ${{ steps.detect-package-manager.outputs.manager }} run lint || echo "No lint script defined"
 
       - name: Run tests
         continue-on-error: true
-        run: ${{ steps.detect-package-manager.outputs.manager }} run test || echo "No test script defined"
+        run: |
+          cd "${{ github.workspace }}/${{ env.SITE_DIR }}"
+          ${{ steps.detect-package-manager.outputs.manager }} run test || echo "No test script defined"
 
       - name: Build with Next.js and export static site
         run: |
-          # Build and export. next export will put static files into ./out by default.
+          cd "${{ github.workspace }}/${{ env.SITE_DIR }}"
           ${{ steps.detect-package-manager.outputs.runner }} next build
+          # If using next export (static), ensure export target configured:
           ${{ steps.detect-package-manager.outputs.runner }} next export
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./out
+          path: ${{ github.workspace }}/${{ env.SITE_DIR }}/out
 
   deploy:
     name: Deploy
@@ -95,7 +113,6 @@ jobs:
     needs: build
     environment:
       name: github-pages
-      # The deployment step will populate this output with the page URL
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Deploy to GitHub Pages
